@@ -2,6 +2,10 @@
 
 Scaffold a new APIOps project with method guidance, API design artifacts, OpenAPI linting, and APIOps Cycles audit scaffolding.
 
+New projects use OpenLint 1.3.0 with a committed dependency lockfile, configurable
+audit profiles, and JSON, Markdown, HTML and JUnit reports. Use Node 22 or Node 24+.
+Existing projects can follow the [OpenLint migration guide](template/docs/openlint-migration.md).
+
 ## Usage
 
 Interactive scaffold:

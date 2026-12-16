@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { runApiLint } from "./run-api-lint.js";
 import { fileURLToPath } from "node:url";
 import YAML from "yaml";
 
@@ -62,63 +62,6 @@ function readJson(filePath) {
   return JSON.parse(readText(filePath));
 }
 
-function parseSpectralFindings(output) {
-  const text = (output || "").trim();
-  if (!text) return [];
-
-  try {
-    return JSON.parse(text);
-  } catch {
-    // Spectral can append a plain-language status line after the JSON payload.
-    // Extract the first balanced JSON array/object and parse only that chunk.
-    let start = -1;
-    for (let i = 0; i < text.length; i += 1) {
-      if (text[i] === "[" || text[i] === "{") {
-        start = i;
-        break;
-      }
-    }
-    if (start === -1) return [];
-
-    const opening = text[start];
-    const closing = opening === "[" ? "]" : "}";
-    let depth = 0;
-    let inString = false;
-    let escaped = false;
-
-    for (let i = start; i < text.length; i += 1) {
-      const char = text[i];
-      if (inString) {
-        if (escaped) {
-          escaped = false;
-        } else if (char === "\\") {
-          escaped = true;
-        } else if (char === "\"") {
-          inString = false;
-        }
-        continue;
-      }
-
-      if (char === "\"") {
-        inString = true;
-        continue;
-      }
-
-      if (char === opening) {
-        depth += 1;
-      } else if (char === closing) {
-        depth -= 1;
-        if (depth === 0) {
-          const jsonChunk = text.slice(start, i + 1);
-          return JSON.parse(jsonChunk);
-        }
-      }
-    }
-
-    return [];
-  }
-}
-
 function ensureDir(filePath) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
 }
@@ -169,30 +112,6 @@ function findStrings(value, results = []) {
     for (const item of Object.values(value)) findStrings(item, results);
   }
   return results;
-}
-
-function spectralRulesetForProfile() {
-  return path.join(root, "spectral", profile === "full-crud" ? "full-crud.yaml" : "read-only.yaml");
-}
-
-function runSpectral() {
-  const spectralBin = path.join(root, "node_modules", ".bin", process.platform === "win32" ? "spectral.cmd" : "spectral");
-  const result = spawnSync(spectralBin, ["lint", "--ruleset", spectralRulesetForProfile(), openApiPath, "--format", "json"], {
-    encoding: "utf8",
-    shell: false
-  });
-
-  const findings = parseSpectralFindings(result.stdout);
-
-  const warnings = findings.filter((finding) => (finding.severity ?? 0) === 1);
-  const errors = findings.filter((finding) => (finding.severity ?? 0) === 0);
-
-  return {
-    code: result.status ?? 0,
-    errors,
-    warnings,
-    findings
-  };
 }
 
 function checkFieldNamesDescriptive(spec) {
@@ -462,10 +381,10 @@ function findExistingEvidence(paths) {
     .filter((entry) => fs.existsSync(path.join(root, entry)));
 }
 
-function buildChecklistResults(spec, checklist) {
+function buildChecklistResults(spec, checklist, coverageProfile) {
   return normalizeChecklist(checklist).map((stage) => {
     const items = stage.items
-      .filter((item) => item.applicableTo.includes(profile))
+      .filter((item) => item.applicableTo.includes(coverageProfile))
       .map((item) => {
         if (item.defaultStatus === "na") {
           return {
@@ -527,9 +446,17 @@ function buildChecklistResults(spec, checklist) {
 function buildReport() {
   const checklistSource = resolveChecklistSource();
   const checklist = readJson(checklistSource.filePath);
-  const spec = YAML.parse(readText(openApiPath));
-  const spectral = runSpectral();
-  const stages = buildChecklistResults(spec, checklist);
+  const lint = runApiLint(root, profile);
+  let spec = {};
+  try {
+    spec = YAML.parse(readText(openApiPath));
+    if (!spec || typeof spec !== "object" || Array.isArray(spec)) throw new Error("Expected an API object");
+  } catch (error) {
+    spec = {};
+    lint.status = "error";
+    lint.executionError = error.message;
+  }
+  const stages = buildChecklistResults(spec, checklist, lint.coverageProfile || profile);
   const summary = summarizeStatuses(stages.flatMap((stage) => stage.items));
 
   return {
@@ -538,13 +465,7 @@ function buildReport() {
     openApiPath: path.relative(root, openApiPath),
     checklistPath: checklistSource.displayPath,
     checklistSource: checklistSource.source,
-    spectral: {
-      status: spectral.code === 0 ? "pass" : "gap",
-      code: spectral.code ?? 0,
-      errors: spectral.errors.length,
-      warnings: spectral.warnings.length,
-      findings: spectral.findings
-    },
+    lint,
     summary,
     stageSummary: stages.map((stage) => ({
       id: stage.id,
@@ -564,7 +485,11 @@ function renderMarkdown(report) {
   lines.push("");
   lines.push("## Coverage");
   lines.push("");
-  lines.push(`- Spectral lint: ${report.spectral.status}`);
+  lines.push(`- API lint: ${report.lint.status}`);
+  if (report.lint.executionError) lines.push(`- Execution error: ${report.lint.executionError}`);
+  for (const finding of report.lint.findings) {
+    lines.push(`- ${finding.severity}: ${finding.ruleId} at ${finding.path.join(".")}: ${finding.message}`);
+  }
   lines.push(`- Passed: ${report.summary.pass}`);
   lines.push(`- Partial: ${report.summary.partial}`);
   lines.push(`- Gaps: ${report.summary.gap}`);
@@ -817,10 +742,12 @@ function renderHtml(report) {
       <p>Docs-side rendering of the current audit result for the <strong>${xmlEscape(report.profile)}</strong> profile.</p>
       <div class="meta">
         <div class="metric"><div>Generated</div><div class="value">${xmlEscape(report.generatedAt)}</div></div>
-        <div class="metric"><div>Spectral lint</div><div class="value">${xmlEscape(report.spectral.status)}</div></div>
+        <div class="metric"><div>API lint</div><div class="value">${xmlEscape(report.lint.status)}</div></div>
         <div class="metric"><div>Passed</div><div class="value">${report.summary.pass}</div></div>
         <div class="metric"><div>Gaps</div><div class="value">${report.summary.gap}</div></div>
       </div>
+      ${report.lint.executionError ? `<p>Execution error: ${xmlEscape(report.lint.executionError)}</p>` : ""}
+      <ul>${report.lint.findings.map((finding) => `<li>${xmlEscape(`${finding.severity}: ${finding.ruleId} at ${finding.path.join(".")}: ${finding.message}`)}</li>`).join("")}</ul>
       <div class="coverage">
         <div class="pill pass">Pass ${report.summary.pass}</div>
         <div class="pill partial">Partial ${report.summary.partial}</div>
@@ -864,21 +791,23 @@ function renderJUnit(report) {
   const testSuites = [];
   const allCheckItems = report.stages.flatMap((stage) => stage.items.filter((item) => item.currentStatus !== undefined));
 
-  const spectralCaseStatus = report.spectral.status === "pass" ? "pass" : "gap";
-  const spectralCase = renderTestcase(
-    "Spectral lint",
-    "APIOps Cycles / Spectral",
-    spectralCaseStatus,
+  const lintCaseStatus = report.lint.status === "pass" ? "pass" : "gap";
+  const lintCase = renderTestcase(
+    "API lint",
+    "APIOps Cycles / API lint",
+    lintCaseStatus,
     [
-      `errors=${report.spectral.errors}`,
-      `warnings=${report.spectral.warnings}`
+      `errors=${report.lint.errors}`,
+      `warnings=${report.lint.warnings}`,
+      report.lint.executionError || "",
+      ...report.lint.findings.map((finding) => `${finding.severity}: ${finding.ruleId}: ${finding.message}`)
     ]
   );
 
   testSuites.push(
-    `<testsuite name="Spectral lint" tests="1" failures="${report.spectral.status === "pass" ? 0 : 1}" skipped="0" time="0">` +
+    `<testsuite name="API lint" tests="1" failures="${report.lint.status === "pass" ? 0 : 1}" skipped="0" time="0">` +
     `<properties><property name="profile" value="${xmlEscape(report.profile)}"/></properties>` +
-    spectralCase +
+    lintCase +
     `</testsuite>`
   );
 
@@ -896,7 +825,7 @@ function renderJUnit(report) {
     );
   }
 
-  const failures = (report.spectral.status === "pass" ? 0 : 1) + report.stages.reduce((acc, stage) => acc + stage.items.filter((item) => item.currentStatus === "gap").length, 0);
+  const failures = (report.lint.status === "pass" ? 0 : 1) + report.stages.reduce((acc, stage) => acc + stage.items.filter((item) => item.currentStatus === "gap").length, 0);
   const skipped = report.stages.reduce((acc, stage) => acc + stage.items.filter((item) => item.currentStatus === "partial" || item.currentStatus === "na").length, 0);
   const tests = 1 + allCheckItems.length;
 
@@ -917,7 +846,7 @@ export function runDesignAudit(options = {}) {
   const selectedRoot = options.rootDir || process.cwd();
   const selectedProfile = String(options.profile || process.argv[2] || "read-only").trim();
 
-  if (!["read-only", "full-crud"].includes(selectedProfile)) {
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(selectedProfile)) {
     throw new Error(`Unknown audit profile: ${selectedProfile}`);
   }
 
@@ -968,6 +897,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
     console.log(`Wrote ${path.relative(root, result.paths.reportDocsPath)}`);
     console.log(`Wrote ${path.relative(root, result.paths.reportHtmlPath)}`);
     console.log(`Wrote ${path.relative(root, result.paths.reportJUnitPath)}`);
+    process.exitCode = result.report.lint.status === "pass" ? 0 : 1;
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);

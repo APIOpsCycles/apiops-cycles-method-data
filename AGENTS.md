@@ -30,3 +30,8 @@ A skill is a set of local instructions to follow that is stored in a `SKILL.md` 
 - Prefer `apply_patch` for small exact edits. For scripted edits, use Node with `readFileSync(file, "utf8")` and preserve existing text; when inserting non-ASCII text from a script, use Unicode escapes or another byte-safe source.
 - Run `npm.cmd test` on Windows. Plain `npm test` can fail through PowerShell execution policy because it invokes `npm.ps1`.
 - The content integrity test fails on known mojibake and replacement patterns including `Ã`, `Â`, `â...`, `�`, `Snum`, `snum`, and `cumprems`.
+
+## Scaffold linting
+- The create-apiops template uses OpenLint 1.3.0. Preserve the legacy `spectral:oas` rule semantics when changing its rulesets.
+- Keep profile configuration in `audit-profiles.json` and diagnostics normalized by `scripts/run-api-lint.js`.
+- Run `npm.cmd run test:create-apiops:integration` with Node 22 for scaffold dependency or audit changes.

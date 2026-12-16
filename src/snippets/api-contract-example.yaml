@@ -20,7 +20,6 @@ paths:
       operationId: listItems
       parameters:
         - $ref: "#/components/parameters/searchTerm"
-        - $ref: "#/components/parameters/categoryId"
         - $ref: "#/components/parameters/page"
         - $ref: "#/components/parameters/pageSize"
       responses:

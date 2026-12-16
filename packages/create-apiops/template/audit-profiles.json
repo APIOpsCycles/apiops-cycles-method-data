@@ -1,0 +1,6 @@
+{
+  "profiles": {
+    "read-only": { "ruleset": "./openlint/read-only.yaml", "coverageProfile": "read-only" },
+    "full-crud": { "ruleset": "./openlint/full-crud.yaml", "coverageProfile": "full-crud" }
+  }
+}
