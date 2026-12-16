@@ -90,27 +90,29 @@ npm run audit:design:full-crud
 
 ## Linting and audit coverage
 
-- Use `npm run lint:openapi` to lint the current OpenAPI contract with the read-only Spectral ruleset.
-- Use `npm run lint:openapi:full-crud` when you want the stricter full CRUD ruleset.
+- Use `npm run lint:openapi` to lint the current OpenAPI contract with the read-only OpenLint ruleset.
+- Use `npm run lint:openapi:full-crud` when you want the full CRUD ruleset.
 - Use `npm run validate:openapi` to run both lint profiles in sequence.
 - Use `npm run audit:design` to generate the APIOps Cycles coverage report for the `read-only` profile.
 - Use `npm run audit:design:full-crud` to generate the same report for the `full-crud` profile.
 
-The Spectral configuration in this project is split into a default config file and explicit profile rulesets:
+The OpenLint configuration in this project is split into a default config file and explicit profile rulesets:
 
-- `.spectral.yaml` is the default Spectral entry point and extends `./spectral/read-only.yaml`
-- `spectral/base.yaml` contains the shared OpenAPI rules used by all profiles
-- `spectral/read-only.yaml` adds rules for read-only APIs, such as blocking `POST`, `PUT`, `PATCH`, and `DELETE`
-- `spectral/full-crud.yaml` uses the shared base rules without the read-only restrictions
+- `.openlint.yaml` is the default OpenLint entry point and extends `./openlint/read-only.yaml`
+- `openlint/base.yaml` contains the shared OpenAPI rules used by all profiles
+- `openlint/read-only.yaml` adds rules for read-only APIs, such as blocking `POST`, `PUT`, `PATCH`, and `DELETE`
+- `openlint/full-crud.yaml` uses the shared base rules without the read-only restrictions
 
 In practice:
 
-- the npm lint scripts call the profile files in `spectral/` directly
-- the GitHub Actions workflow uses those same npm scripts
-- `scripts/run-design-audit.js` also selects the matching Spectral ruleset directly when generating coverage reports
-- `.spectral.yaml` is still useful as the default config for editor integrations or manual commands like `spectral lint specs/openapi/api.yaml`
+- the npm lint scripts invoke `scripts/run-api-lint.js`, which selects the configured ruleset
+- the GitHub Actions workflow invokes the same lint and audit entry points with its selected profile
+- `audit-profiles.json` maps profile names to rulesets; both lint commands and the audit use this configuration
+- `.openlint.yaml` is still useful as the default config for editor integrations or manual commands like `openlint lint specs/openapi/api.yaml`
 
-Note: the Spectral toolchain currently relies on some transitive dependencies that may otherwise trigger npm audit findings. The `overrides` in `package.json` are intentional and are used to keep the scaffolded dependency tree in a working and lower-risk state.
+OpenLint is pinned to 1.3.0 and requires Node 22 or Node 24+. The shared base intentionally uses `spectral:oas`, supplied by OpenLint's legacy compatibility ruleset, to preserve existing rule semantics. The targeted CommonJS bundler override removes its vulnerable legacy glob dependency; retest it when upgrading OpenLint.
+
+Commit `package-lock.json` and use `npm ci` for repeatable installation. See [migration instructions](docs/openlint-migration.md) for existing projects.
 
 The audit command writes multiple outputs so the same result can be used by developers, docs, and CI:
 
@@ -120,6 +122,13 @@ The audit command writes multiple outputs so the same result can be used by deve
 - `docs/api/audit/design-audit.<profile>.html` as the rendered APIOps Cycles Coverage page
 - `reports/junit/design-audit.<profile>.xml` as the CI-friendly JUnit result
 
+### Custom profiles
+
+Add a ruleset under `openlint/` that extends `./read-only.yaml` or `./full-crud.yaml`, then add a profile such as `"organisation": { "ruleset": "./openlint/organisation.yaml", "coverageProfile": "read-only" }` to `audit-profiles.json` under `profiles`.
+Run `node scripts/run-api-lint.js organisation` and `node scripts/run-design-audit.js organisation`. Profile names use lowercase letters, digits and hyphens. The workflow accepts the same profile at manual dispatch. Industry rulesets use the same mechanism. `coverageProfile` selects checklist applicability (read-only by default; use full-crud for CRUD extensions), so custom lint profiles retain method coverage.
+
+The JSON report exposes `lint` with engine/version, status (pass/gap/error), exitCode, executionError, counts and normalized findings (ruleId, severity, message, path, source, range). Severities are error/warning/info/hint. Errors fail the lint gate; warnings remain visible. Missing tools, invalid rulesets, malformed output and process failures produce an error and a nonzero audit exit. Method coverage remains advisory and appears separately in all report formats and JUnit.
+
 ## GitHub Actions
 
 This template includes `.github/workflows/openapi-lint.yml`, which runs on pushes, pull requests, and manual dispatch.
@@ -127,8 +136,8 @@ This template includes `.github/workflows/openapi-lint.yml`, which runs on pushe
 The workflow:
 
 - installs dependencies with `npm ci`
-- runs Spectral linting for the selected audit profile
-- generates the audit coverage artifacts
+- runs OpenLint linting for the selected audit profile
+- generates the audit coverage artifacts even after a lint failure and uploads reports
 - publishes the JUnit XML result as a GitHub check named `APIOps Cycles coverage (<profile>)`
 
 This makes the generated project useful both for local design work and for automated API review in CI.

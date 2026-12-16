@@ -7,11 +7,12 @@ const npmCacheDir = resolve(".npm-pack-cache");
 function resolveNpmCommand() {
   const nodeBinDir = dirname(process.execPath);
   const candidates = [
+    process.env.npm_execpath || "",
     resolve(nodeBinDir, "node_modules", "npm", "bin", "npm-cli.js"),
     resolve(nodeBinDir, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js")
   ];
 
-  const npmCliPath = candidates.find((candidate) => existsSync(candidate));
+  const npmCliPath = candidates.find((candidate) => candidate && existsSync(candidate));
   if (npmCliPath) {
     return {
       command: process.execPath,
@@ -32,7 +33,7 @@ function getPackedFileSet(packArgs) {
       encoding: "utf8"
     })
   );
-  const files = packResult[0]?.files || [];
+  const files = (Array.isArray(packResult) ? packResult[0] : Object.values(packResult)[0])?.files || [];
   return new Set(files.map((entry) => entry.path));
 }
 
@@ -114,6 +115,12 @@ assertHasFiles(
     "template/AGENTS.md",
     "template/README.md",
     "template/package.json",
+    "template/dependency-lock.json",
+    "template/scripts/run-api-lint.js",
+    "template/audit-profiles.json",
+    "template/.github/workflows/openapi-lint.yml",
+    "template/.openlint.yaml",
+    "template/docs/openlint-migration.md",
     "template/specs/openapi/api.yaml"
   ],
   "create-apiops"

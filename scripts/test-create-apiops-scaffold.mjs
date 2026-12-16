@@ -1,3 +1,5 @@
+import { testGeneratedLint } from "./test-openlint-generated.mjs";
+import YAML from "yaml";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve, join } from "node:path";
 import { mkdtempSync, readFileSync, existsSync, rmSync } from "node:fs";
@@ -9,17 +11,18 @@ const __dirname = dirname(__filename);
 const repoRoot = resolve(__dirname, "..");
 const cliPath = resolve(repoRoot, "packages/create-apiops/bin/create-apiops-project.js");
 const installedMethodCliPath = join("node_modules", "apiops-cycles-method-data", "bin", "method-cli.js");
-const npmCacheDir = resolve(repoRoot, ".npm-pack-cache");
+const npmCacheDir = process.env.npm_config_cache || resolve(repoRoot, ".npm-pack-cache");
 
 function resolveNpmCommand() {
   const nodeBinDir = dirname(process.execPath);
   const candidates = [
+    process.env.npm_execpath || "",
     resolve(nodeBinDir, "node_modules", "npm", "bin", "npm-cli.js"),
     resolve(nodeBinDir, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js")
   ];
 
   for (const candidate of candidates) {
-    if (existsSync(candidate)) {
+    if (candidate && existsSync(candidate)) {
       return {
         command: process.execPath,
         args: [candidate]
@@ -183,6 +186,20 @@ try {
 
   const pkg = JSON.parse(readFileSync(packageJsonPath, "utf8"));
   const openApiContent = readFileSync(openApiPath, "utf8");
+  assert(pkg.devDependencies.openlint === "1.3.0", "Expected pinned OpenLint dependency");
+  assert(!pkg.devDependencies["@stoplight/spectral-cli"], "Spectral CLI must not be installed");
+  for (const file of ["package-lock.json", ".openlint.yaml", "audit-profiles.json", "openlint/base.yaml", "scripts/run-api-lint.js", "docs/openlint-migration.md"]) {
+    assert(existsSync(join(projectDir, file)), `Expected generated ${file}`);
+  }
+  const lock = JSON.parse(readFileSync(join(projectDir,"package-lock.json"),"utf8"));
+  assert(lock.name === projectName && lock.packages[""].name === projectName, "Expected customized lock names");
+  assert(!existsSync(join(projectDir,"dependency-lock.json")), "Expected lock template to be renamed");
+  const workflow = YAML.parse(readFileSync(join(projectDir,".github/workflows/openapi-lint.yml"),"utf8"));
+  const steps = workflow.jobs.openlint.steps;
+  assert(steps.some(step => step.run === "npm ci"), "Expected reproducible CI install");
+  assert(steps.some(step => step.name === "Generate audit reports" && step.if.includes("!cancelled()")), "Reports must run after lint failure");
+  assert(steps.some(step => step.uses?.startsWith("actions/upload-artifact@")), "Expected CI report artifacts");
+  assert(steps.some(step => step.with?.files?.includes("reports/junit/")), "Expected JUnit publication");
   assert(pkg.name === projectName, "Scaffolded package name was not set correctly.");
   assert(pkg.scripts?.method, "Expected generic method script in scaffolded package.");
   assert(pkg.scripts?.["method:start"], "Expected method:start script in scaffolded package.");
@@ -209,13 +226,21 @@ try {
     console.log("Install-heavy generated project integration was skipped. Run `npm run test:create-apiops:integration` to include npm install and generated project commands.");
   } else {
 
+  const lockedBefore = readFileSync(join(projectDir, "package-lock.json"), "utf8");
+  for (let repeat = 0; repeat < 2; repeat++) {
+    runStep("Clean install generated lockfile", npmCommand.command, [...npmCommand.args, "ci", "--cache", npmCacheDir], {cwd:projectDir, stdio:"inherit"});
+    assert(readFileSync(join(projectDir,"package-lock.json"),"utf8") === lockedBefore, "npm ci must preserve lockfile bytes");
+  }
+  testGeneratedLint(projectDir);
+
   const packJson = runStep(
     "Packing apiops-cycles-method-data for generated-project install",
     npmCommand.command,
     [...npmCommand.args, "pack", "--json", "--cache", npmCacheDir],
     { cwd: repoRoot, encoding: "utf8" }
   );
-  localTarball = JSON.parse(packJson)[0]?.filename;
+  const packed = JSON.parse(packJson);
+  localTarball = (Array.isArray(packed) ? packed[0] : packed["apiops-cycles-method-data"])?.filename;
   assert(localTarball, "Failed to create local apiops-cycles-method-data tarball for integration test.");
 
   runStep(

@@ -185,6 +185,9 @@ function replaceInFile(filePath, replacements) {
 }
 
 function resolveNpmCommand() {
+  if (process.env.npm_execpath && fs.existsSync(process.env.npm_execpath)) {
+    return { command: process.execPath, args: [process.env.npm_execpath] };
+  }
   const npmCliPath = path.resolve(path.dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js");
   if (fs.existsSync(npmCliPath)) {
     return {
@@ -320,13 +323,15 @@ async function main() {
 
   replaceInFile(path.join(targetDir, "README.md"), replacements);
   replaceInFile(path.join(targetDir, "package.json"), replacements);
+  fs.renameSync(path.join(targetDir, "dependency-lock.json"), path.join(targetDir, "package-lock.json"));
+  replaceInFile(path.join(targetDir, "package-lock.json"), replacements);
   replaceInFile(path.join(targetDir, "specs", "openapi", "api.yaml"), replacements);
 
   console.log(`Created ${projectName}`);
 
   if (installNow) {
     const npmCommand = resolveNpmCommand();
-    const result = runCommand(npmCommand.command, [...npmCommand.args, "install"], {
+    const result = runCommand(npmCommand.command, [...npmCommand.args, "ci"], {
       cwd: targetDir,
       stdio: "inherit"
     });

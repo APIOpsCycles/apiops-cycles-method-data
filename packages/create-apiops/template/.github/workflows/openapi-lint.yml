@@ -7,31 +7,30 @@ on:
         description: Audit profile to run
         required: true
         default: read-only
-        type: choice
-        options:
-          - read-only
-          - full-crud
+        type: string
   push:
     paths:
       - "specs/openapi/api.yaml"
       - "specs/audit/**"
-      - "spectral/**"
+      - "openlint/**"
       - "docs/api/audit/**"
-      - "scripts/run-design-audit.js"
+      - "scripts/*.js"
+      - "audit-profiles.json"
       - "package.json"
       - "package-lock.json"
-      - ".spectral.yaml"
+      - ".openlint.yaml"
       - ".github/workflows/openapi-lint.yml"
   pull_request:
     paths:
       - "specs/openapi/api.yaml"
       - "specs/audit/**"
-      - "spectral/**"
+      - "openlint/**"
       - "docs/api/audit/**"
-      - "scripts/run-design-audit.js"
+      - "scripts/*.js"
+      - "audit-profiles.json"
       - "package.json"
       - "package-lock.json"
-      - ".spectral.yaml"
+      - ".openlint.yaml"
       - ".github/workflows/openapi-lint.yml"
 
 permissions:
@@ -39,7 +38,7 @@ permissions:
   checks: write
 
 jobs:
-  spectral:
+  openlint:
     runs-on: ubuntu-latest
     env:
       AUDIT_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.audit_profile || 'read-only' }}
@@ -54,12 +53,22 @@ jobs:
       - name: Install
         run: npm ci
       - name: Lint OpenAPI
-        run: npm run lint:openapi${{ env.AUDIT_PROFILE == 'full-crud' && ':full-crud' || '' }}
+        id: lint
+        run: node scripts/run-api-lint.js "$AUDIT_PROFILE"
       - name: Generate audit reports
-        run: npm run audit:design${{ env.AUDIT_PROFILE == 'full-crud' && ':full-crud' || '' }}
+        if: ${{ !cancelled() && steps.lint.outcome != 'skipped' }}
+        run: node scripts/run-design-audit.js "$AUDIT_PROFILE"
+      - name: Upload audit reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-audit-${{ env.AUDIT_PROFILE }}
+          path: |
+            specs/audit/design-audit.*
+            docs/api/audit/
+            reports/junit/
       - name: Publish audit coverage
-        if: (!cancelled())
-        continue-on-error: true
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
         uses: EnricoMi/publish-unit-test-result-action@v2
         with:
           files: reports/junit/design-audit.${{ env.AUDIT_PROFILE }}.xml

@@ -33,5 +33,5 @@ jobs:
         run: npm run check:package:contents
 
       - name: Run create-apiops scaffold integration test
-        run: npm run test:create-apiops
+        run: npm run test:create-apiops:integration
 
