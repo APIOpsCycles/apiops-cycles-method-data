@@ -1,6 +1,6 @@
 {
   "name": "create-apiops",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "description": "Scaffold a new APIOps project with an OpenAPI spec, audit scaffolding, and APIOps documentation templates.",
   "license": "Apache-2.0",
   "type": "module",
@@ -13,7 +13,7 @@
     "template"
   ],
   "optionalDependencies": {
-    "apiops-cycles-method-data": "^4.0.0"
+    "apiops-cycles-method-data": "^4.2.2"
   },
   "keywords": [
     "apiops",
