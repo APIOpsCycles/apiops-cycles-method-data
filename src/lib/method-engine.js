@@ -781,7 +781,7 @@ export function toSlug(value) {
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-|-$/g, "");
 }
 
 export function sanitizeFileSlug(value, fallback) {
@@ -789,7 +789,7 @@ export function sanitizeFileSlug(value, fallback) {
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-|-$/g, "");
   return normalized || fallback;
 }
 
