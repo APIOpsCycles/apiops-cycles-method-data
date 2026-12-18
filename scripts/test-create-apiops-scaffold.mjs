@@ -185,6 +185,12 @@ try {
   }
 
   const pkg = JSON.parse(readFileSync(packageJsonPath, "utf8"));
+  const generatorPackage = JSON.parse(readFileSync(join(repoRoot, "packages/create-apiops/package.json"), "utf8"));
+  const rootLock = JSON.parse(readFileSync(join(repoRoot, "package-lock.json"), "utf8"));
+  assert(rootLock.packages["packages/create-apiops"].version === generatorPackage.version,
+    "Expected create-apiops workspace lock version to match its package manifest.");
+  assert(pkg.dependencies["apiops-cycles-method-data"] === generatorPackage.optionalDependencies["apiops-cycles-method-data"],
+    "Expected generated projects to use the same method-data baseline as the generator.");
   const openApiContent = readFileSync(openApiPath, "utf8");
   assert(pkg.devDependencies.openlint === "1.3.0", "Expected pinned OpenLint dependency");
   assert(!pkg.devDependencies["@stoplight/spectral-cli"], "Spectral CLI must not be installed");
@@ -193,6 +199,11 @@ try {
   }
   const lock = JSON.parse(readFileSync(join(projectDir,"package-lock.json"),"utf8"));
   assert(lock.name === projectName && lock.packages[""].name === projectName, "Expected customized lock names");
+  assert(lock.packages[""].dependencies["apiops-cycles-method-data"] === pkg.dependencies["apiops-cycles-method-data"],
+    "Expected generated method-data manifest and bundled lock requirements to match.");
+  const lockedMethod = lock.packages["node_modules/apiops-cycles-method-data"];
+  assert(lockedMethod?.resolved === "https://registry.npmjs.org/apiops-cycles-method-data/-/apiops-cycles-method-data-" + lockedMethod?.version + ".tgz",
+    "Expected bundled method-data to resolve from the npm registry.");
   assert(!existsSync(join(projectDir,"dependency-lock.json")), "Expected lock template to be renamed");
   const workflow = YAML.parse(readFileSync(join(projectDir,".github/workflows/openapi-lint.yml"),"utf8"));
   const steps = workflow.jobs.openlint.steps;
@@ -231,6 +242,9 @@ try {
     runStep("Clean install generated lockfile", npmCommand.command, [...npmCommand.args, "ci", "--cache", npmCacheDir], {cwd:projectDir, stdio:"inherit"});
     assert(readFileSync(join(projectDir,"package-lock.json"),"utf8") === lockedBefore, "npm ci must preserve lockfile bytes");
   }
+  const installedMethod = JSON.parse(readFileSync(join(projectDir, "node_modules/apiops-cycles-method-data/package.json"), "utf8"));
+  assert(installedMethod.version === lockedMethod.version,
+    "Expected clean installs to use the bundled npm method-data version before local-package integration tests.");
   testGeneratedLint(projectDir);
 
   const packJson = runStep(

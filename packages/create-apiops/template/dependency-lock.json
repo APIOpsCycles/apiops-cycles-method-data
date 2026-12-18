@@ -9,7 +9,7 @@
       "version": "0.1.0",
       "hasInstallScript": true,
       "dependencies": {
-        "apiops-cycles-method-data": "^4.0.0",
+        "apiops-cycles-method-data": "^4.2.2",
         "canvascreator": "^1.7.3"
       },
       "devDependencies": {
@@ -1155,9 +1155,9 @@
       }
     },
     "node_modules/apiops-cycles-method-data": {
-      "version": "4.2.1",
-      "resolved": "https://registry.npmjs.org/apiops-cycles-method-data/-/apiops-cycles-method-data-4.2.1.tgz",
-      "integrity": "sha512-QGmjWf4C6p1tEuHL64SfKd/+TKx9SF2g6FLTwTnCfNKc3XdZlrC4umKf5Xz4mr5N91HcR40cu/10lC3E7vraiw==",
+      "version": "4.2.2",
+      "resolved": "https://registry.npmjs.org/apiops-cycles-method-data/-/apiops-cycles-method-data-4.2.2.tgz",
+      "integrity": "sha512-6FUhb2arNicbV89S3hukDKO9ecSumO71qp4HuN3DkpJEsL8TFliXO2Zun7qRab0KP3eT2FS8PYmuNuhALLh8sg==",
       "license": "Apache-2.0",
       "workspaces": [
         "packages/*"
